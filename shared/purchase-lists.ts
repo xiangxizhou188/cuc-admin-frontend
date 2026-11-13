@@ -1,0 +1,3 @@
+export type PurchaseListSummary={id:string;name:string;createdAt:string;updatedAt:string;deletedAt:string|null;itemCount:number;subtotalCents:number;previews:{primaryMediaId:string|null;name:string}[]};
+export type PurchaseListItem={id:string;productId:string;variantId:string;quantity:number;name:string;slug:string|null;sku:string;variantTitle:string|null;primaryMediaId:string|null;priceCents:number|null;stock:number;status:'available'|'limited_stock'|'out_of_stock'|'unavailable'|'needs_variant'|'invalid_variant'};
+export type PurchaseListDetail=Omit<PurchaseListSummary,'previews'>&{items:PurchaseListItem[];unpricedCount:number};

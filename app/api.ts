@@ -1,6 +1,7 @@
+import type { CopperRow } from "./copper-workbook";
 import type {ProductDetails} from "../shared/product-details";
 export type ApiProductTranslation={locale:"en"|"es"|"zh";name:string;description:string;seo_title:string;seo_description:string;is_manual:number;details_json?:string};
-export type ProductSaveResult={id:string;translationStatus:"ready"|"unavailable"|"failed"|"limited"|"busy"};
+export type ProductSaveResult={id:string;translationStatus:"ready"|"pending"|"unavailable"|"failed"|"limited"|"busy"};
 const PRODUCTION_API_BASE_URL = "https://api.cucsupply.com";
 const LOCAL_API_BASE_URL = "http://localhost:8787";
 
@@ -105,7 +106,7 @@ export type ApiPageSlot = {
 
 export type ApiMembershipTier = { id:string; code:string; name:string; minSpendCents:number; cashbackPercent:number; sortOrder:number; isActive:boolean };
 export type ApiMembershipCustomer = { id:string; username:string; email:string|null; displayName:string; status:string; eligibleSpendCents:number; tierCode:string; tierName:string; cashbackPercent:number; availableCents:number; reservedCents?:number; debtCents?:number; pendingCents:number; lifetimeEarnedCents:number; lastLoginAt:string|null };
-export type ApiOrder={id:string;orderNumber:string;customerId:string;customerName:string;username:string;status:"submitted"|"confirmed"|"processing"|"shipped"|"delivered"|"cancelled"|"refunded";checkoutId:string|null;paymentStatus:string;refundedAmountCents:number;rewardsCents?:number;restoredRewardsCents?:number;taxError?:string|null;totalCents:number;city:string;state:string;createdAt:string};
+export type ApiOrder={id:string;orderNumber:string;customerId:string;customerName:string;username:string;status:"submitted"|"confirmed"|"processing"|"shipped"|"delivered"|"cancelled"|"refunded";checkoutId:string|null;paymentStatus:string;refundedAmountCents:number;couponCents?:number;rewardsCents?:number;restoredRewardsCents?:number;taxError?:string|null;totalCents:number;city:string;state:string;createdAt:string};
 export type ApiSettings={store_name:string;store_url:string;require_publish_review:string;support_email:string;support_phone:string};
 export type ApiCustomerTag={id:string;name:string;color:string;customerCount?:number};
 export type ApiAdminCustomer={id:string;username:string;email:string|null;displayName:string;phone:string;company:string;customerType:string;preferredLanguage:string;status:string;emailSubscribed:boolean;smsSubscribed:boolean;whatsappSubscribed:boolean;taxExempt:boolean;taxId:string;storeCreditCents:number;adminNote:string;orderCount:number;amountSpentCents:number;lastOrderAt:string|null;location:string;createdAt:string;lastLoginAt:string|null;tierName:string;cashbackCents:number;tags:ApiCustomerTag[];paidOrderCount:number;validOrderCount:number;refundedCents:number;grossPaidCents:number;legacyOrderCount:number};
@@ -163,16 +164,28 @@ export async function request<T>(
       window.localStorage.removeItem("neotrix-admin-token");
       window.dispatchEvent(new Event("neotrix-auth-expired"));
     }
+    const isImportFeedback=path.startsWith("/v1/admin/product-imports")&&/^(?:SOURCE_|INVALID_SOURCE|UNSUPPORTED_SOURCE|UNCONFIRMED_SOURCE|DUPLICATE_IMPORT|IDEMPOTENCY_CONFLICT)/.test(apiError?.code??"");
+    if(apiError?.code==="IMPORT_COMMERCE_INCOMPLETE")throw new ApiClientError(response.status,apiError.code,"请填写 CUC 售价。包裹配送商品还需填写发货重量。");
+    if(isImportFeedback&&apiError?.message)throw new ApiClientError(response.status,apiError.code,apiError.message);
     throw new ApiClientError(response.status,apiError?.code??"REQUEST_FAILED",apiError?.code==="INVALID_CREDENTIALS"?"账号或密码错误，请重新输入。":response.status===401?(token?"登录已过期，请重新登录。":"请先登录后重试。"):response.status===403?"你没有权限执行此操作。":response.status===409?"当前数据状态不允许此操作，请刷新后检查。":response.status>=500?"服务暂时不可用，请重试。":"无法完成操作，请检查输入后重试。");
   }
   if(!("data" in payload)||payload.data===undefined)throw new ApiClientError(502,"INVALID_RESPONSE","服务暂时不可用，请重试。");
   return payload.data;
 }
 
-export type ImportSource={title:string|null;brand:string|null;model:string|null;mpn:string|null;sku:string|null;upc:string|null;price:string|null;currency:string|null;description:string|null;specifications:Record<string,string>;variants?:{optionName:string;optionValue:string;sourceProductId:string|null;sourceUrl:string|null;price:string|null;currency:string|null;selected:boolean}[];images:{sourceUrl:string;originalUrl?:string;selected:boolean;removed?:boolean;role:"REFERENCE";aiGenerated?:boolean;derivedFrom?:string}[];documents:{sourceUrl:string;title:string|null;role:"REFERENCE"}[]};
+export type ImportSource={title:string|null;sourceProductId?:string|null;brand:string|null;model:string|null;mpn:string|null;sku:string|null;upc:string|null;price:string|null;currency:string|null;description:string|null;specifications:Record<string,string>;variants?:{optionName:string;optionValue:string;sourceProductId:string|null;sourceUrl:string|null;price:string|null;currency:string|null;selected:boolean}[];images:{sourceUrl:string;originalUrl?:string;alt?:string|null;selected:boolean;removed?:boolean;role:"REFERENCE";aiGenerated?:boolean;derivedFrom?:string}[];documents:{sourceUrl:string;title:string|null;role:"REFERENCE"}[]};
 export type ImportOptimization={productName:string;seoTitle:string;metaDescription:string;slug:string;shortDescription:string;fullDescription:string;primaryKeyword:string;secondaryKeywords:string[];imageAltTexts:{sourceImageIndex:number;altText:string}[]};
-export type ProductImportSummary={importId:string;title:string;thumbnailUrl:string|null;sourceSite:string;sourceUrl:string;sourceProductId:string|null;sourcePrice:string|null;status:"pending_review"|"rejected"|"draft_created";optimizationStatus:"processing"|"succeeded"|"optimization_failed"|null;optimizationErrorCode:string|null;productId:string|null;createdAt:string};
-export type ProductImportDetail=ProductImportSummary&{capturedAt:string;source:unknown;reviewedSource:ImportSource;optimized:ImportOptimization|null;duplicateSeoContent?:{id:string;sku:string;slug:string}[]};
+export type ImportSourceFact={id:string;rawName:string;rawValue:string;field:string;owner:string;location:string;selectable:boolean};
+export type ImportSourceFinding={field:string;kind:string;reason:string;impact:string;scope:{sourceUrl:string;sourceProductId:string|null;owner:string};values:{rawValue:string;normalizedValue:string|number[];location:string}[]};
+export type ImportSourcePreview={selectedCandidate:number;rawSource:{status:string;sourceUrl:string;structuredTitle:string|null;conflicts:string[];findings?:ImportSourceFinding[];imageCounts?:{candidates:number;uniqueUrls:number;retained:number}};candidates:{extracted:ImportSource;normalized:ImportSource;evidence:ImportSourceFact[];warnings:string[]}[]};
+export type CatalogFact={key:string;value:string;selectable:boolean};
+export type CatalogReview={id:string;sku:string;name:string;facts:CatalogFact[];variants:{id:string;sku:string;title:string;facts:CatalogFact[]}[]};
+export type CatalogFactLink={productId:string;variantId?:string|null;factKeys:string[];basis:string;sku?:string;variantSku?:string|null;scope?:string;reviewerId?:string};
+export type ImportSourceReview={relationship:string;title:string;description:string;identityNote:string;internalReference?:string;factIds:string[];catalogLink?:CatalogFactLink};
+export type ProductImportSummary={importId:string;title:string;thumbnailUrl:string|null;sourceSite:string;sourceUrl:string;sourceProductId:string|null;sourcePrice:string|null;status:"pending_review"|"rejected"|"draft_created";linkedContentReview?:"pending"|"approved_unapplied"|null;contentStatus?:"needs_facts"|"ready_to_generate"|"stale"|"generating"|"ready"|"failed";optimizationStatus:"processing"|"succeeded"|"optimization_failed"|null;optimizationErrorCode:string|null;optimizationRuleVersion?:string|null;currentSeoRuleVersion?:string;productId:string|null;createdAt:string};
+export type CaptureImageCandidate={sourceUrl:string;imageUrl:string;mediaId:string;suggestedAlt?:string};
+export type ProductCaptureTask={id:string;status:string;sourceUrl:string;rowCount:number;excludedRows:number[];importId:string|null;errorCode:string|null;canRetry:boolean;canRegenerate:boolean;sourceImages?:string[];generatedImageCount?:number;candidate:(CaptureImageCandidate&{extras?:CaptureImageCandidate[]})|null};
+export type ProductImportDetail=ProductImportSummary&{capturedAt:string;source:unknown;originalSource?:ImportSource|null;normalizedSource?:ImportSource|null;reviewedSource:ImportSource&{sourceReview?:Pick<ImportSourceReview,"relationship"|"identityNote"|"internalReference"|"factIds"|"catalogLink">};canRetrySeo?:boolean;canEditFacts?:boolean;sourceEvidence?:ImportSourceFact[];previousOptimization?:ImportOptimization|null;contentPlan?:{template:string;requiresCategoryReview:boolean};draftSpecifications?:Record<string,string>;seoRules?:{limits:Record<string,number>;targets:Record<string,number[]>};optimized:ImportOptimization|null;merchantRows?:{rows:CopperRow[];warehouseId:string|null}|null;duplicateSeoContent?:{id:string;sku:string;slug:string}[]};
 export async function importSourceImage(token:string,importId:string,index:number):Promise<File>{
  const response=await fetch(`${API_BASE_URL}/v1/admin/product-imports/${encodeURIComponent(importId)}/images/${index}`,{headers:{Authorization:`Bearer ${token}`},credentials:"omit"});
  if(!response.ok){const body=await response.json().catch(()=>null);throw new Error(body?.error?.message??"无法读取参考图片，请下载后手动上传。");}
@@ -180,8 +193,24 @@ export async function importSourceImage(token:string,importId:string,index:numbe
  return new File([blob],`import-${importId}-${index}.${extensions[blob.type]??"bin"}`,{type:blob.type});
 }
 export const api = {
+  captureTasks:(token:string)=>request<{tasks:ProductCaptureTask[]}>("/v1/admin/product-capture-tasks",{cache:"no-store"},token),
+  startCaptureTask:(token:string,input:{mode:"link";sourceUrl:string}|{sourceUrl:string;rows:CopperRow[];currency:"USD";warehouseId:string|null;excludeConflicts:boolean})=>request<{task:ProductCaptureTask|null;duplicateImportId:string|null}>("/v1/admin/product-capture-tasks",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(input)},token),
+  suggestCaptureAlt:(token:string,id:string,mediaId?:string)=>request<{alt:string}>(`/v1/admin/product-capture-tasks/${encodeURIComponent(id)}/suggest-alt`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mediaId})},token),
+  generateCaptureGallery:(token:string,id:string,sourceUrls:string[],plans:{sourceUrl:string;role:string;question:string}[])=>request<ProductCaptureTask>(`/v1/admin/product-capture-tasks/${encodeURIComponent(id)}/generate-more`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sourceUrls,plans})},token),
+  adoptCaptureImage:(token:string,id:string,input:{mediaId:string;alt:string;reviewed:true;extraAlts?:{mediaId:string;alt:string}[]})=>request<ProductCaptureTask>(`/v1/admin/product-capture-tasks/${encodeURIComponent(id)}/adopt`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(input)},token),
+  regenerateCaptureImage:(token:string,id:string)=>request<ProductCaptureTask>(`/v1/admin/product-capture-tasks/${encodeURIComponent(id)}/regenerate`,{method:"POST"},token),
+  retryCaptureTask:(token:string,id:string)=>request<ProductCaptureTask>(`/v1/admin/product-capture-tasks/${encodeURIComponent(id)}/retry`,{method:"POST"},token),
   syncProductImportImages:(token:string,id:string)=>request<{productId:string;mediaCount:number;added:number;items:{id:string;index:number}[];failures:{index:number;message:string}[]}>(`/v1/admin/product-imports/${encodeURIComponent(id)}/sync-images`,{method:"POST"},token),
   removeProductImportImage:(token:string,id:string,index:number)=>request<{importId:string;index:number;removed:boolean}>(`/v1/admin/product-imports/${encodeURIComponent(id)}/images/${index}`,{method:"DELETE"},token),
+  previewImportSource:(token:string,url:string)=>request<ImportSourcePreview>("/v1/admin/product-imports/source-preview",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url})},token),
+  checkImportSource:(token:string,source:ImportSource)=>request<{exactSourceMatch:boolean;candidates:{importId:string;reason:string}[]}>("/v1/admin/product-imports/duplicate-check",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({source})},token),
+  previewExtensionCapture:(token:string,body:string)=>request<ImportSourcePreview>("/v1/admin/product-imports/extension-preview",{method:"POST",headers:{"Content-Type":"application/json"},body},token),
+  searchReviewCatalog:(token:string,q:string)=>request<ApiProduct[]>(`/v1/products?limit=15&q=${encodeURIComponent(q)}`,{},token),
+  reviewCatalogProduct:(token:string,id:string)=>request<CatalogReview>(`/v1/admin/product-imports/catalog-review/${encodeURIComponent(id)}`,{},token),
+  importSourceDraft:(token:string,source:ImportSourcePreview,sourceReview:ImportSourceReview,key:string)=>request<{importId:string}>("/v1/admin/product-imports",{method:"POST",headers:{"Content-Type":"application/json","Idempotency-Key":key},body:JSON.stringify({source,selectedCandidate:source.selectedCandidate,sourceReview})},token),
+  editProductImportFacts:(token:string,id:string,sourceReview:ImportSourceReview)=>request(`/v1/admin/product-imports/${encodeURIComponent(id)}/review`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({sourceReview})},token),
+  approveLinkedImportSeo:(token:string,id:string)=>request(`/v1/admin/product-imports/${encodeURIComponent(id)}/approve-seo`,{method:"POST"},token),
+  retryProductImportSeo:(token:string,id:string)=>request(`/v1/admin/product-imports/${encodeURIComponent(id)}/retry-seo`,{method:"POST"},token),
   productImports:(token:string,query:URLSearchParams)=>request<{items:ProductImportSummary[];page:number;total:number}>(`/v1/admin/product-imports?${query}`,{},token),
   productImport:(token:string,id:string)=>request<ProductImportDetail>(`/v1/admin/product-imports/${encodeURIComponent(id)}`,{},token),
   rejectProductImport:(token:string,id:string)=>request(`/v1/admin/product-imports/${encodeURIComponent(id)}/reject`,{method:"POST"},token),
