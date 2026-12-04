@@ -164,7 +164,7 @@ export async function request<T>(
       window.localStorage.removeItem("neotrix-admin-token");
       window.dispatchEvent(new Event("neotrix-auth-expired"));
     }
-    const isImportFeedback=path.startsWith("/v1/admin/product-imports")&&/^(?:SOURCE_|INVALID_SOURCE|UNSUPPORTED_SOURCE|UNCONFIRMED_SOURCE|DUPLICATE_IMPORT|IDEMPOTENCY_CONFLICT)/.test(apiError?.code??"");
+    const isImportFeedback=path.startsWith("/v1/admin/product-imports")&&/^(?:SOURCE_|INVALID_SOURCE|UNSUPPORTED_SOURCE|UNCONFIRMED_SOURCE|DUPLICATE_IMPORT|IDEMPOTENCY_CONFLICT|CAPTURE_ALT_)/.test(apiError?.code??"");
     if(apiError?.code==="IMPORT_COMMERCE_INCOMPLETE")throw new ApiClientError(response.status,apiError.code,"请填写 CUC 售价。包裹配送商品还需填写发货重量。");
     if(isImportFeedback&&apiError?.message)throw new ApiClientError(response.status,apiError.code,apiError.message);
     throw new ApiClientError(response.status,apiError?.code??"REQUEST_FAILED",apiError?.code==="INVALID_CREDENTIALS"?"账号或密码错误，请重新输入。":response.status===401?(token?"登录已过期，请重新登录。":"请先登录后重试。"):response.status===403?"你没有权限执行此操作。":response.status===409?"当前数据状态不允许此操作，请刷新后检查。":response.status>=500?"服务暂时不可用，请重试。":"无法完成操作，请检查输入后重试。");
@@ -177,7 +177,6 @@ export type ImportSource={title:string|null;sourceProductId?:string|null;brand:s
 export type ImportOptimization={productName:string;seoTitle:string;metaDescription:string;slug:string;shortDescription:string;fullDescription:string;primaryKeyword:string;secondaryKeywords:string[];imageAltTexts:{sourceImageIndex:number;altText:string}[]};
 export type ImportSourceFact={id:string;rawName:string;rawValue:string;field:string;owner:string;location:string;selectable:boolean};
 export type ImportSourceFinding={field:string;kind:string;reason:string;impact:string;scope:{sourceUrl:string;sourceProductId:string|null;owner:string};values:{rawValue:string;normalizedValue:string|number[];location:string}[]};
-export type ImportSourcePreview={selectedCandidate:number;rawSource:{status:string;sourceUrl:string;structuredTitle:string|null;conflicts:string[];findings?:ImportSourceFinding[];imageCounts?:{candidates:number;uniqueUrls:number;retained:number}};candidates:{extracted:ImportSource;normalized:ImportSource;evidence:ImportSourceFact[];warnings:string[]}[]};
 export type CatalogFact={key:string;value:string;selectable:boolean};
 export type CatalogReview={id:string;sku:string;name:string;facts:CatalogFact[];variants:{id:string;sku:string;title:string;facts:CatalogFact[]}[]};
 export type CatalogFactLink={productId:string;variantId?:string|null;factKeys:string[];basis:string;sku?:string;variantSku?:string|null;scope?:string;reviewerId?:string};
@@ -193,28 +192,26 @@ export async function importSourceImage(token:string,importId:string,index:numbe
  return new File([blob],`import-${importId}-${index}.${extensions[blob.type]??"bin"}`,{type:blob.type});
 }
 export const api = {
-  captureTasks:(token:string)=>request<{tasks:ProductCaptureTask[]}>("/v1/admin/product-capture-tasks",{cache:"no-store"},token),
+  captureTasks:(token:string,query:URLSearchParams)=>request<{tasks:ProductCaptureTask[];hasNext?:boolean}>(`/v1/admin/product-capture-tasks?${query}`,{cache:"no-store"},token),
   startCaptureTask:(token:string,input:{mode:"link";sourceUrl:string}|{sourceUrl:string;rows:CopperRow[];currency:"USD";warehouseId:string|null;excludeConflicts:boolean})=>request<{task:ProductCaptureTask|null;duplicateImportId:string|null}>("/v1/admin/product-capture-tasks",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(input)},token),
   suggestCaptureAlt:(token:string,id:string,mediaId?:string)=>request<{alt:string}>(`/v1/admin/product-capture-tasks/${encodeURIComponent(id)}/suggest-alt`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mediaId})},token),
   generateCaptureGallery:(token:string,id:string,sourceUrls:string[],plans:{sourceUrl:string;role:string;question:string}[])=>request<ProductCaptureTask>(`/v1/admin/product-capture-tasks/${encodeURIComponent(id)}/generate-more`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sourceUrls,plans})},token),
   adoptCaptureImage:(token:string,id:string,input:{mediaId:string;alt:string;reviewed:true;extraAlts?:{mediaId:string;alt:string}[]})=>request<ProductCaptureTask>(`/v1/admin/product-capture-tasks/${encodeURIComponent(id)}/adopt`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(input)},token),
   regenerateCaptureImage:(token:string,id:string)=>request<ProductCaptureTask>(`/v1/admin/product-capture-tasks/${encodeURIComponent(id)}/regenerate`,{method:"POST"},token),
   retryCaptureTask:(token:string,id:string)=>request<ProductCaptureTask>(`/v1/admin/product-capture-tasks/${encodeURIComponent(id)}/retry`,{method:"POST"},token),
-  syncProductImportImages:(token:string,id:string)=>request<{productId:string;mediaCount:number;added:number;items:{id:string;index:number}[];failures:{index:number;message:string}[]}>(`/v1/admin/product-imports/${encodeURIComponent(id)}/sync-images`,{method:"POST"},token),
+  syncProductImportImages:(token:string,id:string)=>request<{productId:string;mediaCount:number;added:number;items:{id:string;index:number;optimizable?:boolean}[];failures:{index:number;message:string}[]}>(`/v1/admin/product-imports/${encodeURIComponent(id)}/sync-images`,{method:"POST"},token),
   removeProductImportImage:(token:string,id:string,index:number)=>request<{importId:string;index:number;removed:boolean}>(`/v1/admin/product-imports/${encodeURIComponent(id)}/images/${index}`,{method:"DELETE"},token),
-  previewImportSource:(token:string,url:string)=>request<ImportSourcePreview>("/v1/admin/product-imports/source-preview",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url})},token),
-  checkImportSource:(token:string,source:ImportSource)=>request<{exactSourceMatch:boolean;candidates:{importId:string;reason:string}[]}>("/v1/admin/product-imports/duplicate-check",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({source})},token),
-  previewExtensionCapture:(token:string,body:string)=>request<ImportSourcePreview>("/v1/admin/product-imports/extension-preview",{method:"POST",headers:{"Content-Type":"application/json"},body},token),
+  optimizeDraftImage:(token:string,importId:string,index:number,imageType:"catalog"|"detail_redesign")=>request<{imageUrl:string;mediaId:string}>(`/v1/admin/product-imports/${encodeURIComponent(importId)}/image-edits`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({index,imageType})},token),
+  suggestDraftImageAlt:(token:string,importId:string,mediaId:string)=>request<{alt:string}>(`/v1/admin/product-imports/${encodeURIComponent(importId)}/image-edits/suggest-alt`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({mediaId})},token),
+  saveMediaAlt:(token:string,id:string,altText:string)=>request<{id:string;altText:string}>(`/v1/media/${encodeURIComponent(id)}`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({altText})},token),
   searchReviewCatalog:(token:string,q:string)=>request<ApiProduct[]>(`/v1/products?limit=15&q=${encodeURIComponent(q)}`,{},token),
   reviewCatalogProduct:(token:string,id:string)=>request<CatalogReview>(`/v1/admin/product-imports/catalog-review/${encodeURIComponent(id)}`,{},token),
-  importSourceDraft:(token:string,source:ImportSourcePreview,sourceReview:ImportSourceReview,key:string)=>request<{importId:string}>("/v1/admin/product-imports",{method:"POST",headers:{"Content-Type":"application/json","Idempotency-Key":key},body:JSON.stringify({source,selectedCandidate:source.selectedCandidate,sourceReview})},token),
+  importProductLink:(token:string,url:string)=>request<{productId:string;existing:boolean}>("/v1/admin/product-imports/direct",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({url})},token),
   editProductImportFacts:(token:string,id:string,sourceReview:ImportSourceReview)=>request(`/v1/admin/product-imports/${encodeURIComponent(id)}/review`,{method:"PATCH",headers:{"Content-Type":"application/json"},body:JSON.stringify({sourceReview})},token),
   approveLinkedImportSeo:(token:string,id:string)=>request(`/v1/admin/product-imports/${encodeURIComponent(id)}/approve-seo`,{method:"POST"},token),
   retryProductImportSeo:(token:string,id:string)=>request(`/v1/admin/product-imports/${encodeURIComponent(id)}/retry-seo`,{method:"POST"},token),
-  productImports:(token:string,query:URLSearchParams)=>request<{items:ProductImportSummary[];page:number;total:number}>(`/v1/admin/product-imports?${query}`,{},token),
   productImport:(token:string,id:string)=>request<ProductImportDetail>(`/v1/admin/product-imports/${encodeURIComponent(id)}`,{},token),
   rejectProductImport:(token:string,id:string)=>request(`/v1/admin/product-imports/${encodeURIComponent(id)}/reject`,{method:"POST"},token),
-  deleteProductImport:(token:string,id:string)=>request(`/v1/admin/product-imports/${encodeURIComponent(id)}`,{method:"DELETE"},token),
   list:async<T>(token:string,path:string,params:URLSearchParams,signal?:AbortSignal)=>{
     const data=await request<ApiPage<T>>(`${path}?${params}`,{signal,cache:"no-store"},token);
     if(!Array.isArray(data?.items)||!data.pagination||![data.pagination.page,data.pagination.page_size,data.pagination.total_items,data.pagination.total_pages].every(Number.isSafeInteger))throw new ApiClientError(502,"INVALID_RESPONSE","列表暂时不可用，请重试。");

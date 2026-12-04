@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile, readdir } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 test("Pages build contains the CUC Supply admin brand", async () => {
@@ -8,10 +8,9 @@ test("Pages build contains the CUC Supply admin brand", async () => {
   assert.match(html, /<title>CUC Supply 管理后台<\/title>/i);
   assert.match(html, /href="\/cuc-supply-mark\.png\?v=2"/i);
 
-  const assetsUrl = new URL("../pages-dist/assets/", import.meta.url);
-  const script = (await readdir(assetsUrl)).find((name) => name.endsWith(".js"));
+  const script = html.match(/<script\b[^>]*\bsrc="(\/assets\/[^"]+\.js)"/)?.[1];
   assert.ok(script, "admin JavaScript bundle should exist");
-  const bundle = await readFile(new URL(script, assetsUrl), "utf8");
+  const bundle = await readFile(new URL(`../pages-dist${script}`, import.meta.url), "utf8");
   assert.match(bundle, /CUC Supply/);
   assert.match(bundle, /运营控制中心/);
   assert.match(bundle, /cuc-supply-logo\.webp/);

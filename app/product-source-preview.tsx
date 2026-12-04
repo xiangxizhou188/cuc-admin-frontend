@@ -1,6 +1,6 @@
 "use client";
-import { useRef, useState } from "react";
-import { api, type ImportSourcePreview, type ImportSourceReview, type ImportSourceFact, type ImportSourceFinding, type CatalogReview, type ApiProduct } from "./api";
+import { useState } from "react";
+import { api, type ImportSourceReview, type ImportSourceFact, type ImportSourceFinding, type CatalogReview, type ApiProduct } from "./api";
 
 export const sourceRelationshipLabels: Record<string,string> = {
   unconfirmed:"身份尚未确认",
@@ -8,8 +8,6 @@ export const sourceRelationshipLabels: Record<string,string> = {
   variant_reference:"仅作规格参考",
   competitor_reference:"仅作竞品参考",
 };
-type BatchRow={url:string;preview?:ImportSourcePreview;error?:string;importId?:string;review?:ImportSourceReview};
-const emptyReview: ImportSourceReview = {title:"", description:"", relationship:"unconfirmed", identityNote:"", factIds:[]};
 const warnings: Record<string,string> = {
   STRUCTURED_PRODUCT_SCOPE_UNCONFIRMED:"结构化数据的商品或规格归属不明确，相关规格暂不能采用。",
   STRUCTURED_PRODUCT_MISSING:"来源页未提供可读取的商品结构化数据。",
@@ -134,150 +132,4 @@ export function SourceFindings({findings,notes=[],structuredTitle}:{findings:Imp
     {structuredTitle&&<p>结构化标题 · {structuredTitle}</p>}
     {!!notes.length&&<ul>{notes.map(note=><li key={note}>{warnings[note]??note}</li>)}</ul>}
   </details>;
-}
-
-export function ProductSourcePreview({token,onImported}:{token:string;onImported:(id:string)=>void}) {
-  const [url,setUrl]=useState("");
-  const [preview,setPreview]=useState<ImportSourcePreview|null>(null);
-  const [review,setReview]=useState(emptyReview);
-  const [busy,setBusy]=useState<"preview"|"capture"|"duplicate"|"import"|null>(null);
-  const [error,setError]=useState("");
-  const [batchInput,setBatchInput]=useState("");
-  const [batch,setBatch]=useState<BatchRow[]>([]);
-  const [batchBusy,setBatchBusy]=useState(false);
-  const [batchUrl,setBatchUrl]=useState<string|null>(null);
-  const [duplicate,setDuplicate]=useState<{exactSourceMatch:boolean;candidates:{importId:string;reason:string}[]}|null>(null);
-  const submission=useRef<{key:string;review:string}|null>(null);
-  const captureFile=useRef<HTMLInputElement>(null);
-  const candidate=preview?.candidates[preview.selectedCandidate];
-  const source=candidate?.extracted;
-  const supplierImages=source?.images.filter(item=>/^https:\/\/(?:[a-z0-9-]+\.)*(?:media-amazon\.com|vevorstatic\.com|thdstatic\.com|supplyhouse\.com)\//i.test(item.sourceUrl))??[];
-  const sourceImage=supplierImages[0];
-  const canSubmit=(!review.catalogLink||!!review.catalogLink.basis.trim())&&!!candidate && !!review.title.trim() && (review.relationship!=="same_item"||!!review.identityNote.trim()) && !duplicate?.exactSourceMatch;
-  async function load() {
-    setBusy("preview"); setBatchUrl(null); setPreview(null); setReview(emptyReview); setDuplicate(null); setError(""); submission.current=null;
-    try {setPreview(await api.previewImportSource(token,url.trim()));}
-    catch(error) {setError((error as Error).message);}
-    finally {setBusy(null);}
-  }
-  async function loadBatch(rows:string[], replace:boolean) {
-    setBatchBusy(true);setError("");
-    setBatch(current=>replace?rows.map(url=>({url})):current.map(row=>rows.includes(row.url)?{url:row.url}:row));
-    try {
-      for (const url of rows) {
-        let result:BatchRow;
-        try {result={url,preview:await api.previewImportSource(token,url)};}
-        catch(error) {result={url,error:(error as Error).message};}
-        setBatch(current=>current.map(row=>row.url===url?result:row));
-      }
-    } finally {setBatchBusy(false);}
-  }
-  function openBatchRow(row:BatchRow) {
-    if (!row.preview) return;
-    if(batchUrl===row.url) return;
-    setBatchUrl(row.url);setPreview(row.preview);setUrl(row.url);setReview(row.review??emptyReview);
-    setError("");setDuplicate(null);submission.current=null;
-  }
-  async function loadExtension(file:File|undefined) {
-    if(!file) return;
-    setBusy("capture");setError("");
-    try {
-      if(file.size>1_000_000)throw new Error("采集文件不能超过 1 MB。");
-      const result=await api.previewExtensionCapture(token,await file.text());
-      setBatchUrl(null);setPreview(result);setUrl(result.rawSource.sourceUrl);
-      setReview(emptyReview);
-      setDuplicate(null);submission.current=null;
-    }catch(error){setError((error as Error).message);}
-    finally{setBusy(null);}
-  }
-  async function check() {
-    if(!candidate) return;
-    setBusy("duplicate"); setError("");
-    try {setDuplicate(await api.checkImportSource(token,candidate.normalized));}
-    catch(error) {setError((error as Error).message);}
-    finally {setBusy(null);}
-  }
-  async function save() {
-    if(!preview||!canSubmit) return;
-    const body=JSON.stringify(review);
-    if(submission.current?.review!==body) submission.current={key:crypto.randomUUID(),review:body};
-    setBusy("import"); setError("");
-    try {
-      const {importId}=await api.importSourceDraft(token,preview,review,submission.current.key);
-      if (batchUrl) {
-        setBatch(current=>current.map(row=>row.url===batchUrl?{...row,importId}:row));
-        setPreview(null);setBatchUrl(null);
-      } else onImported(importId);
-    }
-    catch(error) {setError((error as Error).message);}
-    finally {setBusy(null);}
-  }
-  return <section className="import-list-panel import-source-preview">
-    <h3>链接预览与导入</h3>
-    <form className="import-source-form" onSubmit={event=>{event.preventDefault();if(!busy&&!batchBusy)void load();}}>
-      <label>商品详情页链接<input type="url" required value={url} disabled={!!busy} onChange={event=>{setUrl(event.target.value);setBatchUrl(null);setPreview(null);setDuplicate(null);setError("");}} placeholder="https://…"/></label>
-      <button type="submit" className="primary" disabled={!!busy||batchBusy||!url.trim()}>{busy==="preview"?"正在预览…":"预览链接"}</button>
-    </form>
-    <div className="import-source-file">
-      <button type="button" className="outline-button" disabled={!!busy||batchBusy} onClick={()=>captureFile.current?.click()}>{busy==="capture"?"正在读取文件…":"导入插件采集文件"}</button>
-      <input ref={captureFile} type="file" hidden accept=".json,application/json" disabled={!!busy||batchBusy} onChange={event=>{const file=event.target.files?.[0];event.target.value="";void loadExtension(file);}}/>
-    </div>
-    <details className="import-preview-batch">
-      <summary>批量预览</summary>
-      <form className="import-source-form" onSubmit={event=>{
-        event.preventDefault();
-        const urls=[...new Set(batchInput.split(/\r?\n/).map(line=>line.trim()).filter(Boolean))];
-        if (!urls.length||urls.length>10) {setError("请输入 1 到 10 个商品链接，每行一个。");return;}
-        if(!batchBusy&&!busy)void loadBatch(urls,true);
-      }}>
-        <label>每行一个链接（最多 10 个）<textarea value={batchInput} disabled={batchBusy||!!busy} onChange={event=>setBatchInput(event.target.value)} rows={3}/></label>
-        <button type="submit" className="outline-button" disabled={batchBusy||!!busy||!batchInput.trim()}>{batchBusy?"正在预览…":"预览批次"}</button>
-      </form>
-      {batch.length>0&&<ul className="import-preview-batch-list">
-        {batch.map(row=><li key={row.url}>
-          <span>{row.preview?.candidates[row.preview.selectedCandidate]?.extracted.title??row.url}</span>
-          {row.importId?<button type="button" className="outline-button" disabled={batchBusy||!!busy} onClick={()=>onImported(row.importId!)}>查看审核</button>
-            : row.preview?<button type="button" className="outline-button" disabled={!!busy} onClick={()=>openBatchRow(row)}>核对</button>
-            : row.error?<><small>{row.error}</small><button type="button" className="outline-button" disabled={batchBusy||!!busy} onClick={()=>void loadBatch([row.url],false)}>重试预览</button></>
-            : <small>等待预览</small>}
-        </li>)}
-      </ul>}
-    </details>
-    {error&&<p role="alert">{error}</p>}
-    {preview&&candidate&&source&&<div className="import-source-preview-body import-source-result">
-      <section className="import-source-product">
-        <h4>来源商品</h4>
-        <div className="import-source-identity">
-          {sourceImage&&<img src={sourceImage.sourceUrl} alt={sourceImage.alt??""} width={88} height={88} loading="lazy" referrerPolicy="no-referrer"/>}
-          <div>
-            <p className="import-source-title">{source.title}</p>
-            <p className="import-source-meta">{[source.brand,source.model,source.sourceProductId].filter(Boolean).join(" · ")}</p>
-            {source.price&&source.currency&&<p className="import-source-meta">来源参考价 {source.currency} {source.price}</p>}
-            <a href={preview.rawSource.sourceUrl} target="_blank" rel="noreferrer">查看原商品 <span aria-hidden="true">↗</span></a>
-          </div>
-        </div>
-        <SourceFindings findings={preview.rawSource.findings??[]} notes={candidate.warnings}
-          structuredTitle={preview.rawSource.structuredTitle!==source.title?preview.rawSource.structuredTitle:null}/>
-        {(source.description||source.images.length>0||source.documents.length>0)&&<details className="import-source-disclosure">
-          <summary>描述与图片 {!!source.images.length&&<span>{source.images.length} 张</span>}</summary>
-          {source.description&&<p>{source.description}</p>}
-          {!!source.images.length&&<div className="import-source-gallery">{source.images.map((item,index)=><a key={index} href={item.sourceUrl} target="_blank" rel="noreferrer" aria-label={`查看来源图 ${index+1}`}>
-            {supplierImages.includes(item)?<img src={item.sourceUrl} alt={item.alt??""} width={56} height={56} loading="lazy" referrerPolicy="no-referrer"/>:`图片 ${index+1}`}
-          </a>)}</div>}
-          {source.documents.map((item,index)=><p key={index}><a href={item.sourceUrl} target="_blank" rel="noreferrer">{item.title||`来源文件 ${index+1}`} <span aria-hidden="true">↗</span></a></p>)}
-        </details>}
-      </section>
-      <ProductSourceReviewFields token={token} review={review} setReview={next=>{
-        setReview(next);
-        if(batchUrl)setBatch(current=>current.map(row=>row.url===batchUrl?{...row,review:next}:row));
-      }} evidence={candidate.evidence} disabled={!!busy}/>
-      <div className="import-source-actions">
-        {duplicate&&<p role="status">{duplicate.exactSourceMatch?"此来源已有导入记录":duplicate.candidates.length?`可能重复 ${duplicate.candidates.length} 条`:"未找到相同来源记录"}</p>}
-        <div>
-          <button type="button" className="outline-button" disabled={!!busy} onClick={()=>void check()}>{busy==="duplicate"?"正在查重…":"查重"}</button>
-          <button type="button" className="primary" disabled={!!busy||!canSubmit} onClick={()=>void save()}>{busy==="import"?"正在提交…":"提交审核"}</button>
-        </div>
-      </div>
-    </div>}
-  </section>;
 }
