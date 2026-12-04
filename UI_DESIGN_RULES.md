@@ -53,13 +53,15 @@ All administrative pages use the same Stripe-inspired visual language, including
 operations, products, imports, categories, brands, inventory, customers,
 membership, orders, homepage content, audit logs, settings, drawers and dialogs.
 
-- Use white content surfaces, a light neutral sidebar, thin neutral borders and
-  restrained shadows. Avoid decorative gradients and colored card edge strips.
+- Use white elevated content surfaces over a quiet cool mist canvas (`#f4f6fa`),
+  a light neutral borderless sidebar (`#fbfcfe`), tonal surface nesting (`#f6f8fc`),
+  and restrained ambient shadows. Do not use enclosing card, input, button, or
+  panel borders. Avoid decorative gradients and colored card edge strips.
 - Use purple `#635bff` for primary actions, selected navigation and links.
   Semantic colors remain distinct: green for success, amber for attention,
   red for failures, destructive actions and pending-order navigation counts.
-- Panels use an 8px radius; controls use 6px. Use 20–24px panel padding and
-  12–16px gaps. Avoid oversized empty toolbars.
+- Panels and cards use a 14–16px radius; nested tonal blocks use 10–12px; controls
+  use 9–10px. Use 20–26px panel padding and 14–20px gaps. Avoid oversized empty toolbars.
 - Page titles use 28px/600 on desktop and 24px on mobile. Section titles use
   18px/600. Body and primary table data use 14px; metadata uses 12px. Use
   restrained 400–600 weights and tabular numerals for amounts and counts.
